@@ -1,0 +1,35 @@
+[Unit]
+Description=Prometheus exporter for Proxmox VE
+Documentation=https://github.com/prometheus-pve/prometheus-pve-exporter
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=pve-exporter
+Group=pve-exporter
+ExecStart=/opt/prometheus-pve-exporter/bin/pve_exporter \
+    --config.file=/etc/prometheus/pve.yml \
+    --web.listen-address=127.0.0.1:9221
+Restart=on-failure
+RestartSec=5s
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

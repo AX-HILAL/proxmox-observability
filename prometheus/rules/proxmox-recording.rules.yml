@@ -1,0 +1,131 @@
+# Recording rules for Proxmox VE capacity and overcommit tracking.
+#
+# Source metrics come from prometheus-pve-exporter (cluster collector).
+# Every rule keeps the `cluster` label that is set in the scrape config, so the
+# same rules work for several Proxmox clusters scraped by one Prometheus.
+#
+# Notes
+# - pve_cpu_usage_limit is "maxcpu": logical CPUs (threads) for a node,
+#   configured vCPUs (sockets x cores) for a guest.
+# - "Running" means pve_up == 1 for that guest.
+# - Templates are excluded from allocation figures.
+
+groups:
+  - name: proxmox-capacity
+    interval: 1m
+    rules:
+      # ---------------------------------------------------------------
+      # Per node: physical (logical) CPUs and memory
+      # ---------------------------------------------------------------
+      - record: pve:node_pcpus
+        expr: |
+          sum by (cluster, node) (
+            label_replace(pve_cpu_usage_limit{id=~"node/.+"}, "node", "$1", "id", "node/(.+)")
+          )
+
+      - record: pve:node_memory_bytes
+        expr: |
+          sum by (cluster, node) (
+            label_replace(pve_memory_size_bytes{id=~"node/.+"}, "node", "$1", "id", "node/(.+)")
+          )
+
+      - record: pve:node_cpu_usage:ratio
+        expr: |
+          max by (cluster, node) (
+            label_replace(pve_cpu_usage_ratio{id=~"node/.+"}, "node", "$1", "id", "node/(.+)")
+          )
+
+      - record: pve:node_memory_usage:ratio
+        expr: |
+          max by (cluster, node) (
+            label_replace(pve_memory_usage_bytes{id=~"node/.+"}, "node", "$1", "id", "node/(.+)")
+          )
+          /
+          pve:node_memory_bytes
+
+      # ---------------------------------------------------------------
+      # Per node: vCPUs and memory assigned to guests
+      # ---------------------------------------------------------------
+      - record: pve:node_vcpus_running
+        expr: |
+          sum by (cluster, node) (
+            (pve_cpu_usage_limit{id=~"(qemu|lxc)/.+"} and on (cluster, id) (pve_up == 1))
+            * on (cluster, id) group_left (node)
+            max by (cluster, id, node) (pve_guest_info{template!="1"})
+          )
+
+      - record: pve:node_vcpus_allocated
+        expr: |
+          sum by (cluster, node) (
+            pve_cpu_usage_limit{id=~"(qemu|lxc)/.+"}
+            * on (cluster, id) group_left (node)
+            max by (cluster, id, node) (pve_guest_info{template!="1"})
+          )
+
+      - record: pve:node_guest_memory_running_bytes
+        expr: |
+          sum by (cluster, node) (
+            (pve_memory_size_bytes{id=~"(qemu|lxc)/.+"} and on (cluster, id) (pve_up == 1))
+            * on (cluster, id) group_left (node)
+            max by (cluster, id, node) (pve_guest_info{template!="1"})
+          )
+
+      # ---------------------------------------------------------------
+      # Overcommit ratios
+      # ---------------------------------------------------------------
+      - record: pve:node_vcpu_overcommit:ratio
+        expr: pve:node_vcpus_running / pve:node_pcpus
+
+      - record: pve:node_memory_overcommit:ratio
+        expr: pve:node_guest_memory_running_bytes / pve:node_memory_bytes
+
+      - record: pve:cluster_vcpu_overcommit:ratio
+        expr: |
+          sum by (cluster) (pve:node_vcpus_running)
+          /
+          sum by (cluster) (pve:node_pcpus)
+
+      # ---------------------------------------------------------------
+      # N+1: what the cluster looks like after losing its largest node
+      # ---------------------------------------------------------------
+      - record: pve:cluster_pcpus_n_plus_1
+        expr: |
+          sum by (cluster) (pve:node_pcpus)
+          -
+          max by (cluster) (pve:node_pcpus)
+
+      - record: pve:cluster_memory_bytes_n_plus_1
+        expr: |
+          sum by (cluster) (pve:node_memory_bytes)
+          -
+          max by (cluster) (pve:node_memory_bytes)
+
+      - record: pve:cluster_vcpu_overcommit_n_plus_1:ratio
+        expr: |
+          sum by (cluster) (pve:node_vcpus_running)
+          /
+          pve:cluster_pcpus_n_plus_1
+
+      # Memory left for running guests if the largest node fails.
+      # Negative = running guests will NOT fit after a node failure.
+      - record: pve:cluster_memory_headroom_n_plus_1_bytes
+        expr: |
+          pve:cluster_memory_bytes_n_plus_1
+          -
+          sum by (cluster) (pve:node_guest_memory_running_bytes)
+
+      # ---------------------------------------------------------------
+      # Hygiene counters
+      # ---------------------------------------------------------------
+      - record: pve:cluster_guests_running
+        expr: |
+          count by (cluster) (pve_up{id=~"(qemu|lxc)/.+"} == 1)
+
+      # Running VMs/CTs that are not managed by Proxmox HA
+      # (pve_ha_state is 0 for every state when a guest has no HA resource).
+      - record: pve:cluster_guests_running_without_ha
+        expr: |
+          count by (cluster) (
+            (max by (cluster, id) (pve_ha_state{id=~"(qemu|lxc)/.+"}) == 0)
+            and on (cluster, id) (pve_up == 1)
+          )

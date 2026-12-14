@@ -1,0 +1,119 @@
+# Alerting rules for Proxmox VE.
+# Thresholds are starting points: tune them to your own workload and SLA.
+
+groups:
+  - name: proxmox-availability
+    rules:
+      - alert: PveExporterDown
+        expr: up{job=~"pve-.*"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "pve-exporter cannot scrape {{ $labels.instance }}"
+          description: "Prometheus has failed to scrape {{ $labels.instance }} (job {{ $labels.job }}) for 5 minutes. Proxmox metrics for this target are blind."
+
+      - alert: PveNodeDown
+        expr: pve_up{id=~"node/.+"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Proxmox node {{ $labels.id }} is offline"
+          description: "Cluster {{ $labels.cluster }} reports node {{ $labels.id }} offline for more than 2 minutes."
+
+      - alert: PveHaResourceError
+        expr: pve_ha_state{state=~"error|fence"} == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HA resource {{ $labels.id }} is in state {{ $labels.state }}"
+          description: "Proxmox HA reports {{ $labels.id }} in state '{{ $labels.state }}' on cluster {{ $labels.cluster }}."
+
+      - alert: PveGuestLockedTooLong
+        expr: pve_lock_state == 1
+        for: 6h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.id }} has held lock '{{ $labels.state }}' for 6h"
+          description: "A long-lived lock usually means a stuck backup, snapshot or migration. Check the task log, then clear the lock with 'qm unlock' only once you know why it was left behind."
+
+  - name: proxmox-capacity
+    rules:
+      - alert: PveClusterNotNPlus1Memory
+        expr: (- pve:cluster_memory_headroom_n_plus_1_bytes) > 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Cluster {{ $labels.cluster }} cannot survive the loss of its largest node"
+          description: "Running guests need {{ $value | humanize1024 }}B more memory than the cluster has with one node down. HA restarts will fail after a node failure."
+
+      - alert: PveClusterCpuOvercommitHighNPlus1
+        expr: pve:cluster_vcpu_overcommit_n_plus_1:ratio > 4
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Cluster {{ $labels.cluster }} vCPU:pCPU would be {{ $value | printf \"%.1f\" }}:1 after a node failure"
+          description: "After losing the largest node, running vCPUs per logical CPU would exceed 4:1. Expect CPU ready/steal time under load."
+
+      - alert: PveNodeCpuOvercommitHigh
+        expr: pve:node_vcpu_overcommit:ratio > 5
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node {{ $labels.node }} is overcommitted at {{ $value | printf \"%.1f\" }}:1 vCPU:pCPU"
+          description: "Rebalance guests across the cluster, or check whether these guests really need their configured vCPUs."
+
+      - alert: PveNodeCpuBusy
+        expr: pve:node_cpu_usage:ratio > 0.85
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node {{ $labels.node }} CPU at {{ $value | humanizePercentage }}"
+          description: "Sustained high CPU on {{ $labels.node }} (cluster {{ $labels.cluster }})."
+
+      - alert: PveNodeMemoryHigh
+        expr: pve:node_memory_usage:ratio > 0.90
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node {{ $labels.node }} memory at {{ $value | humanizePercentage }}"
+          description: "High memory pressure on {{ $labels.node }}. Ballooning and KSM can hide this until it is too late."
+
+      - alert: PveStorageUsageHigh
+        expr: |
+          (pve_disk_usage_bytes{id=~"storage/.+"} / pve_disk_size_bytes{id=~"storage/.+"}) > 0.85
+          and pve_disk_size_bytes{id=~"storage/.+"} > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Storage {{ $labels.id }} is {{ $value | humanizePercentage }} full"
+          description: "Thin-provisioned storage that fills up will pause or corrupt guests. Plan cleanup or expansion."
+
+  - name: proxmox-hygiene
+    rules:
+      - alert: PveGuestNotBackedUp
+        expr: pve_not_backed_up_info == 1
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $labels.id }} is not covered by any backup job"
+          description: "This guest is not included in any Proxmox backup job. If it is protected some other way, exclude it from this alert."
+
+      - alert: PveRunningGuestsWithoutHa
+        expr: pve:cluster_guests_running_without_ha > 0
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $value }} running guests on {{ $labels.cluster }} are not HA-managed"
+          description: "These guests will not restart automatically after a node failure. Add them to HA, or accept the risk on purpose."

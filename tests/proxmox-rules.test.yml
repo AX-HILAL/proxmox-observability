@@ -1,0 +1,193 @@
+# Unit tests for the recording and alerting rules.
+# Run:  promtool test rules tests/proxmox-rules.test.yml
+#
+# Synthetic lab cluster "lab": 3 nodes x 16 threads x 64 GiB
+#   qemu/100  pve1   8 vCPU  16 GiB  running  HA
+#   qemu/101  pve1  16 vCPU  32 GiB  running  no HA
+#   qemu/102  pve2  32 vCPU  48 GiB  running  HA
+#   qemu/103  pve3   4 vCPU   8 GiB  stopped
+#   qemu/9000 pve3   2 vCPU   2 GiB  template
+
+rule_files:
+  - ../prometheus/rules/proxmox-recording.rules.yml
+  - ../prometheus/rules/proxmox-alerts.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      # Nodes
+      - series: 'pve_up{job="pve-cluster",instance="pve1",cluster="lab",id="node/pve1"}'
+        values: '1x90'
+      - series: 'pve_up{job="pve-cluster",instance="pve1",cluster="lab",id="node/pve2"}'
+        values: '1x90'
+      - series: 'pve_up{job="pve-cluster",instance="pve1",cluster="lab",id="node/pve3"}'
+        values: '1x90'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="pve1",cluster="lab",id="node/pve1"}'
+        values: '16x90'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="pve1",cluster="lab",id="node/pve2"}'
+        values: '16x90'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="pve1",cluster="lab",id="node/pve3"}'
+        values: '16x90'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="pve1",cluster="lab",id="node/pve1"}'
+        values: '68719476736x90'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="pve1",cluster="lab",id="node/pve2"}'
+        values: '68719476736x90'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="pve1",cluster="lab",id="node/pve3"}'
+        values: '68719476736x90'
+
+      # Guests: running state
+      - series: 'pve_up{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/100"}'
+        values: '1x90'
+      - series: 'pve_up{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/101"}'
+        values: '1x90'
+      - series: 'pve_up{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/102"}'
+        values: '1x90'
+      - series: 'pve_up{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/103"}'
+        values: '0x90'
+      - series: 'pve_up{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/9000"}'
+        values: '0x90'
+
+      # Guests: configured vCPUs
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/100"}'
+        values: '8x90'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/101"}'
+        values: '16x90'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/102"}'
+        values: '32x90'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/103"}'
+        values: '4x90'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/9000"}'
+        values: '2x90'
+
+      # Guests: configured memory
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/100"}'
+        values: '17179869184x90'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/101"}'
+        values: '34359738368x90'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/102"}'
+        values: '51539607552x90'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/103"}'
+        values: '8589934592x90'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/9000"}'
+        values: '2147483648x90'
+
+      # Guests: placement
+      - series: 'pve_guest_info{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/100",node="pve1",name="app-01",type="qemu",template="0",tags=""}'
+        values: '1x90'
+      - series: 'pve_guest_info{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/101",node="pve1",name="db-01",type="qemu",template="0",tags=""}'
+        values: '1x90'
+      - series: 'pve_guest_info{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/102",node="pve2",name="big-01",type="qemu",template="0",tags=""}'
+        values: '1x90'
+      - series: 'pve_guest_info{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/103",node="pve3",name="test-01",type="qemu",template="0",tags=""}'
+        values: '1x90'
+      - series: 'pve_guest_info{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/9000",node="pve3",name="tmpl-ubuntu",type="qemu",template="1",tags=""}'
+        values: '1x90'
+
+      # Guests: HA state (only the "started" state is shown; others are 0)
+      - series: 'pve_ha_state{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/100",state="started"}'
+        values: '1x90'
+      - series: 'pve_ha_state{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/101",state="started"}'
+        values: '0x90'
+      - series: 'pve_ha_state{job="pve-cluster",instance="pve1",cluster="lab",id="qemu/102",state="started"}'
+        values: '1x90'
+
+    promql_expr_test:
+      - expr: pve:node_vcpu_overcommit:ratio
+        eval_time: 10m
+        exp_samples:
+          - labels: 'pve:node_vcpu_overcommit:ratio{cluster="lab",node="pve1"}'
+            value: 1.5
+          - labels: 'pve:node_vcpu_overcommit:ratio{cluster="lab",node="pve2"}'
+            value: 2
+
+      - expr: pve:node_vcpus_allocated
+        eval_time: 10m
+        exp_samples:
+          - labels: 'pve:node_vcpus_allocated{cluster="lab",node="pve1"}'
+            value: 24
+          - labels: 'pve:node_vcpus_allocated{cluster="lab",node="pve2"}'
+            value: 32
+          - labels: 'pve:node_vcpus_allocated{cluster="lab",node="pve3"}'
+            value: 4
+
+      - expr: pve:cluster_vcpu_overcommit_n_plus_1:ratio
+        eval_time: 10m
+        exp_samples:
+          - labels: 'pve:cluster_vcpu_overcommit_n_plus_1:ratio{cluster="lab"}'
+            value: 1.75
+
+      - expr: pve:cluster_memory_headroom_n_plus_1_bytes
+        eval_time: 10m
+        exp_samples:
+          - labels: 'pve:cluster_memory_headroom_n_plus_1_bytes{cluster="lab"}'
+            value: 34359738368
+
+      - expr: pve:cluster_guests_running_without_ha
+        eval_time: 10m
+        exp_samples:
+          - labels: 'pve:cluster_guests_running_without_ha{cluster="lab"}'
+            value: 1
+
+    alert_rule_test:
+      - alertname: PveClusterNotNPlus1Memory
+        eval_time: 30m
+        exp_alerts: []
+
+      - alertname: PveRunningGuestsWithoutHa
+        eval_time: 30m
+        exp_alerts: []
+
+      - alertname: PveRunningGuestsWithoutHa
+        eval_time: 80m
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              cluster: lab
+            exp_annotations:
+              summary: "1 running guests on lab are not HA-managed"
+              description: "These guests will not restart automatically after a node failure. Add them to HA, or accept the risk on purpose."
+
+  # A cluster that is full: losing one node leaves no room for running guests.
+  - interval: 1m
+    input_series:
+      - series: 'pve_up{job="pve-cluster",instance="a1",cluster="tight",id="node/a1"}'
+        values: '1x30'
+      - series: 'pve_up{job="pve-cluster",instance="a1",cluster="tight",id="node/a2"}'
+        values: '1x30'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="a1",cluster="tight",id="node/a1"}'
+        values: '8x30'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="a1",cluster="tight",id="node/a2"}'
+        values: '8x30'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="a1",cluster="tight",id="node/a1"}'
+        values: '34359738368x30'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="a1",cluster="tight",id="node/a2"}'
+        values: '34359738368x30'
+      - series: 'pve_up{job="pve-cluster",instance="a1",cluster="tight",id="qemu/200"}'
+        values: '1x30'
+      - series: 'pve_up{job="pve-cluster",instance="a1",cluster="tight",id="qemu/201"}'
+        values: '1x30'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="a1",cluster="tight",id="qemu/200"}'
+        values: '4x30'
+      - series: 'pve_cpu_usage_limit{job="pve-cluster",instance="a1",cluster="tight",id="qemu/201"}'
+        values: '4x30'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="a1",cluster="tight",id="qemu/200"}'
+        values: '25769803776x30'
+      - series: 'pve_memory_size_bytes{job="pve-cluster",instance="a1",cluster="tight",id="qemu/201"}'
+        values: '25769803776x30'
+      - series: 'pve_guest_info{job="pve-cluster",instance="a1",cluster="tight",id="qemu/200",node="a1",name="x",type="qemu",template="0",tags=""}'
+        values: '1x30'
+      - series: 'pve_guest_info{job="pve-cluster",instance="a1",cluster="tight",id="qemu/201",node="a2",name="y",type="qemu",template="0",tags=""}'
+        values: '1x30'
+
+    alert_rule_test:
+      - alertname: PveClusterNotNPlus1Memory
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: tight
+            exp_annotations:
+              summary: "Cluster tight cannot survive the loss of its largest node"
+              description: "Running guests need 16GiB more memory than the cluster has with one node down. HA restarts will fail after a node failure."

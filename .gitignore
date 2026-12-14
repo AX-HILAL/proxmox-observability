@@ -1,0 +1,7 @@
+# Real exporter config holds an API token: never commit it
+pve.yml
+*.env
+.env*
+!.env.example
+*.key
+*.pem

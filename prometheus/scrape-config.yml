@@ -1,0 +1,57 @@
+# Add these jobs under `scrape_configs:` in your prometheus.yml.
+#
+# Why two jobs?
+#   The cluster collector returns data for EVERY node and guest in the cluster,
+#   so it only needs ONE target per cluster. Scraping it on every node would
+#   store every series N times.
+#   The node collector (guest config, replication, subscription) is per node,
+#   so it is scraped on each node.
+#
+# Replace the example hostnames with your own nodes. Set the `cluster` label to
+# a short name; all recording rules and dashboards group by it.
+
+scrape_configs:
+  - job_name: pve-cluster
+    metrics_path: /pve
+    params:
+      module: [default]
+      cluster: ["1"]
+      node: ["0"]
+    scrape_interval: 60s
+    scrape_timeout: 30s
+    static_configs:
+      # One node per cluster. If it goes down, point this at another node
+      # (or use a DNS name / VIP that follows a healthy node).
+      - targets: ["pve1.example.com"]
+        labels:
+          cluster: lab
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:9221   # where pve-exporter listens
+
+  - job_name: pve-nodes
+    metrics_path: /pve
+    params:
+      module: [default]
+      cluster: ["0"]
+      node: ["1"]
+    scrape_interval: 120s
+    scrape_timeout: 60s
+    static_configs:
+      - targets:
+          - pve1.example.com
+          - pve2.example.com
+          - pve3.example.com
+        labels:
+          cluster: lab
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:9221

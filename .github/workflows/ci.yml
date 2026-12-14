@@ -1,0 +1,30 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      PROM_VERSION: "3.1.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install promtool
+        run: |
+          curl -sSL "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/prometheus-${PROM_VERSION}.linux-amd64.tar.gz" \
+            | sudo tar xz --strip-components=1 -C /usr/local/bin "prometheus-${PROM_VERSION}.linux-amd64/promtool"
+
+      - name: Check rules
+        run: promtool check rules prometheus/rules/*.yml
+
+      - name: Unit-test rules
+        run: promtool test rules tests/proxmox-rules.test.yml
+
+      - name: Validate dashboard JSON
+        run: python3 -m json.tool grafana/proxmox-capacity-dashboard.json > /dev/null
+
+      - name: ShellCheck
+        run: shellcheck scripts/*.sh

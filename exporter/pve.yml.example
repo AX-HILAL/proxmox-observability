@@ -1,0 +1,14 @@
+# /etc/prometheus/pve.yml
+# Copy to /etc/prometheus/pve.yml, fill in the token, and keep it readable
+# only by root and the exporter user (mode 0640). Never commit the real file.
+#
+# Create the token with scripts/create-pve-api-token.sh on any cluster node.
+
+default:
+  user: prometheus@pve
+  token_name: monitoring
+  token_value: "00000000-0000-0000-0000-000000000000"
+  # Keep TLS verification on. If your nodes use the default self-signed
+  # certificate, install a proper certificate or add the Proxmox CA to the
+  # system trust store instead of turning this off.
+  verify_ssl: true
